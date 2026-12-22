@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+venv/
+.venv/
+env/
+
+# DynoLM runtime & user data
+config.json
+chats.json
+catalog_cache.json
+bin/*
+!bin/.gitkeep
+models/*
+!models/.gitkeep
+*.gguf
+*.part
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

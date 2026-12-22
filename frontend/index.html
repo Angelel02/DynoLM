@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DynoLM — Local AI Auto-Router &amp; Hardware Optimizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">DynoLM</div>
+          <div class="brand-sub">Auto-Router &amp; Optimizer</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Primary Navigation">
+        <button class="nav-item active" data-tab="chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Chat</span>
+        </button>
+        <button class="nav-item" data-tab="models">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <rect x="9" y="9" width="6" height="6" />
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+          </svg>
+          <span>Models &amp; Benchmark</span>
+        </button>
+        <button class="nav-item" data-tab="connect">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span>API &amp; Connect</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-chats">
+        <div class="sidebar-chats-header">
+          <span>Saved Chats</span>
+          <button id="newChatBtn" class="btn btn-ghost btn-xs" type="button" title="Start a new conversation">+ New</button>
+        </div>
+        <div id="savedChatsList" class="saved-chats-list">
+          <div class="saved-chats-empty">No saved chats yet</div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="lane-legend">
+          <div class="lane-legend-title">Active Lanes</div>
+          <div class="lane-row"><span>⚡ Fast</span><span id="sidebarFastModel" class="mono-dim">Unassigned</span></div>
+          <div class="lane-row"><span>🧠 Heavy</span><span id="sidebarHeavyModel" class="mono-dim">Unassigned</span></div>
+          <div class="lane-row"><span>☁️ Cloud</span><span id="sidebarCloudModel" class="mono-dim">Disabled</span></div>
+        </div>
+        <button id="openLicensesBtn" class="btn btn-ghost btn-sm full-width">
+          Open Source Licenses
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-column">
+      <!-- Persistent Top Status Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div id="gpuPill" class="status-pill">
+            <span class="dot dot-cyan"></span>
+            <span id="gpuText">Detecting hardware...</span>
+          </div>
+          <div id="vramMeterWrap" class="vram-meter hidden" title="Live GPU VRAM usage">
+            <span class="vram-label">VRAM</span>
+            <div class="vram-bar-bg">
+              <div id="vramBarFill" class="vram-bar-fill" style="width: 0%"></div>
+            </div>
+            <span id="vramMeterText" class="mono-sm">0 / 0 GB</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div id="enginePill" class="status-pill">
+            <span id="engineDot" class="dot dot-muted"></span>
+            <span id="engineText">Engine Stopped</span>
+          </div>
+          <button id="stopEngineBtn" class="btn btn-danger" title="Immediately kill llama-server.exe and free 100% of VRAM for gaming">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="6" width="12" height="12" rx="2" />
+            </svg>
+            Stop Engine
+          </button>
+        </div>
+      </header>
+
+      <!-- Missing llama-server.exe Setup Banner -->
+      <div id="binaryBanner" class="setup-banner hidden">
+        <div class="setup-banner-info">
+          <strong>Inference Engine Not Installed</strong>
+          <span id="binaryBannerMsg">
+            <code>./bin/llama-server.exe</code> is missing. Install the official <code>ggml-org/llama.cpp</code> build matched to your hardware in one click.
+          </span>
+          <div id="binaryProgressWrap" class="progress-inline hidden">
+            <div class="progress-track">
+              <div id="binaryProgressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <span id="binaryProgressText" class="mono-sm">0%</span>
+          </div>
+        </div>
+        <button id="installBinaryBtn" class="btn btn-primary">1-Click Install Engine</button>
+      </div>
+
+      <!-- Views Container -->
+      <main class="views-container">
+        <!-- VIEW 1: CHAT -->
+        <section id="view-chat" class="view active">
+          <div class="chat-messages" id="chatMessages">
+            <div class="chat-empty" id="chatEmptyState">
+              <div class="chat-empty-icon">⚡</div>
+              <h2>Smart Local-First Chat</h2>
+              <p>
+                Simple prompts run instantaneously on your <strong>Fast Local</strong> lane. Coding, math, and debugging automatically escalate to <strong>Heavy Local</strong> — or overflow to Cloud BYOK when enabled.
+              </p>
+              <div class="starter-chips">
+                <button class="chip starter-chip" data-prompt="Hey! Give me 3 quick productivity tips for Windows power users.">
+                  ⚡ Quick chat: 3 Windows power tips
+                </button>
+                <button class="chip starter-chip" data-prompt="Write a Python script using asyncio to benchmark HTTP endpoint latency and print p50/p95 stats.">
+                  🧠 Coding: Python async latency benchmarker
+                </button>
+                <button class="chip starter-chip" data-prompt="Debug this error: TypeError: Cannot read properties of undefined (reading 'map') in a React component rendering an API response.">
+                  🛠️ Debug: React TypeError fix
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="chat-composer-wrap">
+            <div class="chat-toolbar">
+              <div class="toolbar-left">
+                <label class="toolbar-label" for="chatModelSelect">Model:</label>
+                <select id="chatModelSelect" class="select-compact select-model" title="Choose a specific model or leave on Auto Smart Router">
+                  <option value="auto">⚡ Auto (Smart Router)</option>
+                </select>
+                <label class="toolbar-label" for="quickRoutingMode">Route:</label>
+                <select id="quickRoutingMode" class="select-compact">
+                  <option value="auto_rules">Auto-Rules (0ms)</option>
+                  <option value="smart_judge">Smart Judge (AI)</option>
+                  <option value="manual">Manual Lock</option>
+                </select>
+                <button id="memoryToggleChip" class="chip-toggle active" type="button" title="When ON, sends conversation history so the model remembers previous messages in this chat">
+                  🧠 Memory: ON
+                </button>
+                <button id="escalateCloudChip" class="chip-toggle" type="button" title="Force the next message to use your active Cloud BYOK provider">
+                  ☁️ Escalate Next to Cloud
+                </button>
+              </div>
+              <button id="clearChatBtn" class="btn btn-ghost btn-sm" type="button">New Chat</button>
+            </div>
+
+            <form id="chatForm" class="chat-input-row">
+              <textarea
+                id="chatInput"
+                rows="2"
+                placeholder="Ask anything... (Shift+Enter for newline, Enter to send)"
+              ></textarea>
+              <button id="sendChatBtn" class="btn btn-primary send-btn" type="submit">
+                Send
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- VIEW 2: MODELS & BENCHMARK -->
+        <section id="view-models" class="view">
+          <div class="view-scroll">
+            <div class="card hardware-card">
+              <div class="hardware-header">
+                <div>
+                  <h3>Hardware Profile &amp; Safe VRAM Tier</h3>
+                  <p id="hwSummarySubtitle" class="muted">Scanning system capabilities...</p>
+                </div>
+                <button id="oneClickSetupBtn" class="btn btn-emerald">
+                  ⚡ 1-Click Recommended Setup
+                </button>
+              </div>
+              <div class="hw-metrics-grid" id="hwMetricsGrid"></div>
+            </div>
+
+            <div class="models-subtabs" role="tablist">
+              <button class="subtab-btn active" data-models-tab="recommended">
+                ✨ Recommended for My PC <span id="recCountBadge" class="subtab-count">0</span>
+              </button>
+              <button class="subtab-btn" data-models-tab="explore">
+                🔍 Explore All Models <span id="exploreCountBadge" class="subtab-count">0</span>
+              </button>
+              <button class="subtab-btn" data-models-tab="local">
+                💾 My Models <span id="localCountBadge" class="subtab-count">0</span>
+              </button>
+            </div>
+
+            <!-- SUBTAB 1: RECOMMENDED FOR MY PC -->
+            <div id="modelsPaneRecommended" class="models-pane">
+              <div class="models-toolbar">
+                <div class="toolbar-left">
+                  <span id="recFreshnessBadge" class="status-pill mono-sm">Loading catalog...</span>
+                  <div class="filter-pills">
+                    <button class="filter-pill active" data-rec-filter="all">All</button>
+                    <button class="filter-pill" data-rec-filter="fast">⚡ Fast Lane</button>
+                    <button class="filter-pill" data-rec-filter="heavy">🧠 Heavy Lane</button>
+                    <button class="filter-pill" data-rec-filter="coding">💻 Coding</button>
+                    <button class="filter-pill" data-rec-filter="reasoning">🧩 Reasoning</button>
+                  </div>
+                </div>
+                <button id="refreshCatalogBtn" class="btn btn-secondary btn-sm">↻ Refresh Catalog</button>
+              </div>
+              <div id="recWarningBanner" class="warning-banner hidden"></div>
+              <div id="recommendedGrid" class="models-grid"></div>
+            </div>
+
+            <!-- SUBTAB 2: EXPLORE ALL MODELS -->
+            <div id="modelsPaneExplore" class="models-pane hidden">
+              <div class="explore-controls card">
+                <div class="explore-search-row">
+                  <div class="search-input-wrap">
+                    <input
+                      id="exploreSearchInput"
+                      type="text"
+                      class="input search-input"
+                      placeholder="Search 230,000+ Hugging Face GGUF models, e.g. &quot;qwen coder&quot;, &quot;gemma 3&quot;, &quot;deepseek&quot;, or paste &quot;org/repo&quot;..."
+                    />
+                    <button id="clearExploreSearchBtn" class="search-clear-btn hidden" type="button" title="Clear search">&times;</button>
+                  </div>
+                  <select id="exploreSortSelect" class="select">
+                    <option value="trending">Trending</option>
+                    <option value="downloads">Most Downloaded</option>
+                    <option value="likes">Most Liked</option>
+                    <option value="newest">Recently Updated</option>
+                  </select>
+                </div>
+                <div class="explore-filters-row">
+                  <div class="toolbar-left">
+                    <button id="exploreFitsToggle" class="chip-toggle active" type="button">✓ Fits My GPU Only</button>
+                    <button id="exploreTrustedToggle" class="chip-toggle" type="button">Trusted Publishers Only</button>
+                  </div>
+                  <div class="filter-pills">
+                    <button class="filter-pill active" data-explore-cat="all">All</button>
+                    <button class="filter-pill" data-explore-cat="coding">Coding</button>
+                    <button class="filter-pill" data-explore-cat="reasoning">Reasoning</button>
+                    <button class="filter-pill" data-explore-cat="vision">Vision</button>
+                    <button class="filter-pill" data-explore-cat="general">General</button>
+                  </div>
+                </div>
+              </div>
+              <div id="exploreWarningBanner" class="warning-banner hidden"></div>
+              <div id="exploreGrid" class="models-grid"></div>
+            </div>
+
+            <!-- SUBTAB 3: MY MODELS (DOWNLOADED) -->
+            <div id="modelsPaneLocal" class="models-pane hidden">
+              <div class="models-toolbar">
+                <div>
+                  <strong id="localStorageSummary">0 models • 0.00 GB on disk</strong>
+                  <span class="muted" style="margin-left:10px;">Tip: You can also drop any <code>.gguf</code> file directly into <code>./models/</code>.</span>
+                </div>
+              </div>
+              <div id="activeDownloadsSection" class="active-downloads-wrap hidden"></div>
+              <div id="localModelsGrid" class="models-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: API & CONNECT -->
+        <section id="view-connect" class="view">
+          <div class="view-scroll">
+            <div class="card">
+              <h3>Drop-In OpenAI-Compatible Endpoint</h3>
+              <p class="muted">
+                Point Continue.dev, Cursor, Open WebUI, Obsidian, or any OpenAI SDK client here. Both the dashboard and external apps share the exact same smart router.
+              </p>
+              <div class="connect-creds-grid">
+                <div class="cred-box">
+                  <span class="cred-label">Base URL</span>
+                  <div class="cred-val-row">
+                    <code id="baseUrlValue">http://127.0.0.1:8080/v1</code>
+                    <button class="btn btn-ghost btn-sm copy-btn" data-copy-target="baseUrlValue">Copy</button>
+                  </div>
+                </div>
+                <div class="cred-box">
+                  <span class="cred-label">API Key</span>
+                  <div class="cred-val-row">
+                    <code id="apiKeyValue">local-not-required</code>
+                    <button class="btn btn-ghost btn-sm copy-btn" data-copy-target="apiKeyValue">Copy</button>
+                  </div>
+                </div>
+                <div class="cred-box">
+                  <span class="cred-label">Recommended Model Name</span>
+                  <div class="cred-val-row">
+                    <code id="defaultModelValue">auto</code>
+                    <button class="btn btn-ghost btn-sm copy-btn" data-copy-target="defaultModelValue">Copy</button>
+                  </div>
+                </div>
+              </div>
+              <div class="virtual-models-row">
+                <span class="muted">Virtual model lanes:</span>
+                <code>auto</code>
+                <code>local-fast</code>
+                <code>local-heavy</code>
+                <code>cloud-gemini</code>
+                <code>cloud-openai</code>
+                <code>cloud-claude</code>
+                <code>cloud-deepseek</code>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="snippet-header">
+                <h3>Integration Snippets</h3>
+                <div class="filter-pills">
+                  <button class="filter-pill snippet-tab active" data-snippet="python">Python SDK</button>
+                  <button class="filter-pill snippet-tab" data-snippet="continue">Continue.dev</button>
+                  <button class="filter-pill snippet-tab" data-snippet="cursor">Cursor / Open WebUI</button>
+                  <button class="filter-pill snippet-tab" data-snippet="curl">cURL</button>
+                </div>
+              </div>
+              <div class="snippet-code-wrap">
+                <button id="copySnippetBtn" class="btn btn-secondary btn-sm snippet-copy-btn">Copy Snippet</button>
+                <pre><code id="snippetCodeBlock" class="language-python"></code></pre>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-row-between">
+                <h3>Live Routing Activity (Last 10 Requests)</h3>
+                <button id="refreshHistoryBtn" class="btn btn-ghost btn-sm">Refresh</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Lane</th>
+                      <th>Model</th>
+                      <th>Tokens</th>
+                      <th>Speed</th>
+                      <th>Cost</th>
+                      <th>Routing Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody id="routingHistoryBody">
+                    <tr><td colspan="7" class="muted center">No requests routed yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SETTINGS -->
+        <section id="view-settings" class="view">
+          <div class="view-scroll">
+            <div class="card">
+              <h3>Routing Mode</h3>
+              <div class="radio-cards">
+                <label class="radio-card">
+                  <input type="radio" name="routingMode" value="auto_rules" />
+                  <div>
+                    <strong>Auto-Rules (0ms latency)</strong>
+                    <p class="muted">Deterministic complexity rules route greetings to Fast Local and code/math/long prompts to Heavy Local.</p>
+                  </div>
+                </label>
+                <label class="radio-card">
+                  <input type="radio" name="routingMode" value="smart_judge" />
+                  <div>
+                    <strong>Smart Judge (AI-classified)</strong>
+                    <p class="muted">Uses your loaded Fast Local model (4s timeout, auto-fallback to rules) to classify prompt complexity.</p>
+                  </div>
+                </label>
+                <label class="radio-card">
+                  <input type="radio" name="routingMode" value="manual" />
+                  <div>
+                    <strong>Manual Lock</strong>
+                    <p class="muted">Always send every request to your chosen target lane.</p>
+                  </div>
+                </label>
+              </div>
+              <div id="manualTargetRow" class="inline-setting-row hidden">
+                <label for="manualTargetSelect">Manual Target Lane:</label>
+                <select id="manualTargetSelect" class="select">
+                  <option value="fast_local">Fast Local</option>
+                  <option value="heavy_local">Heavy Local</option>
+                  <option value="cloud">Active Cloud Provider</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-row-between">
+                <div>
+                  <h3>Cloud Overflow (BYOK)</h3>
+                  <p class="muted">Optional fallback when prompts exceed local context capacity or when you escalate manually.</p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cloudOverflowToggle" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+
+              <div class="overflow-controls">
+                <div class="range-row">
+                  <label for="overflowThresholdRange">
+                    Auto-Overflow Token Threshold: <strong id="overflowThresholdValue">3000</strong> tokens
+                  </label>
+                  <input id="overflowThresholdRange" type="range" min="1000" max="32000" step="250" value="3000" />
+                </div>
+                <div class="inline-setting-row">
+                  <label for="activeCloudSelect">Active Cloud Provider:</label>
+                  <select id="activeCloudSelect" class="select">
+                    <option value="gemini">Google Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="claude">Anthropic Claude</option>
+                    <option value="deepseek">DeepSeek</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="providers-grid" id="providersGrid"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-row-between">
+                <h3>Advanced Engine Controls</h3>
+                <button id="saveSettingsBtn" class="btn btn-primary">Save Settings</button>
+              </div>
+              <div class="inline-setting-row">
+                <label for="contextSizeSelect">Local Context Window (<code>-c</code>):</label>
+                <select id="contextSizeSelect" class="select">
+                  <option value="2048">2048 tokens (Ultra-Safe 4 GB)</option>
+                  <option value="4096">4096 tokens (Recommended 4–6 GB)</option>
+                  <option value="8192">8192 tokens (8–12 GB VRAM)</option>
+                  <option value="16384">16384 tokens (16 GB+ VRAM)</option>
+                </select>
+              </div>
+
+              <details class="logs-details">
+                <summary>
+                  <span>llama-server.exe Console Logs</span>
+                  <button id="refreshLogsBtn" class="btn btn-ghost btn-sm" type="button">Refresh Logs</button>
+                </summary>
+                <pre id="engineLogsOutput" class="logs-pre">No logs recorded yet.</pre>
+              </details>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Quantization Picker Modal -->
+  <div id="quantModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quantModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="quantModalTitle">Choose Quantization</h3>
+          <a id="quantModalRepoLink" href="#" target="_blank" rel="noopener noreferrer" class="mono-sm hf-link"></a>
+        </div>
+        <button id="closeQuantModalBtn" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <div class="modal-body">
+        <div id="quantModalBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Open Source Licenses Modal -->
+  <div id="licensesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="licensesTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="licensesTitle">About &amp; Open Source Licenses</h3>
+        <button id="closeLicensesBtn" class="btn btn-ghost btn-sm">Close</button>
+      </div>
+      <div class="modal-body">
+        <p>
+          <strong>DynoLM</strong> is a free, zero-telemetry standalone Windows local AI auto-router and hardware optimizer.
+        </p>
+        <h4>llama.cpp (MIT License)</h4>
+        <pre class="license-box">MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.</pre>
+        <h4>Downloaded GGUF Model Licenses</h4>
+        <div id="downloadedModelLicenses" class="model-licenses-list"></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

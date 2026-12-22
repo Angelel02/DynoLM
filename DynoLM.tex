@@ -1,0 +1,302 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{fancyhdr}
+
+\definecolor{accent}{HTML}{0891B2}
+\definecolor{codebg}{HTML}{F8FAFC}
+\definecolor{codeborder}{HTML}{CBD5E1}
+\definecolor{muted}{HTML}{475569}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=accent,
+    urlcolor=accent,
+    pdftitle={DynoLM Technical Architecture and Engineering Report},
+    pdfauthor={DynoLM Engineering}
+}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{codeborder},
+    breaklines=true,
+    columns=flexible,
+    keepspaces=true,
+    showstringspaces=false
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{muted}{DynoLM --- Technical Specification \& Architecture Report}}
+\rhead{\small\textcolor{muted}{Windows Standalone AI Router}}
+\cfoot{\small\thepage}
+
+\setlist[itemize]{noitemsep, topsep=3pt}
+\setlist[enumerate]{noitemsep, topsep=3pt}
+
+\title{\textbf{DynoLM: Local AI Auto-Router \& Hardware Optimizer}\\
+\large Comprehensive System Architecture, Data Flows, and Implementation Reference}
+\author{Technical Handoff Specification for AI Agents and Engineers}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\textbf{DynoLM} is a standalone, Windows-first local AI auto-router, hardware profiler, model manager, and OpenAI-compatible API gateway. It is engineered for PC gamers, creators, and developers operating across constrained-to-enthusiast hardware (from \textbf{4\,GB VRAM / 8\,GB RAM} up to \textbf{24\,GB+ VRAM}). Rather than relying on Ollama, Docker, or WSL, DynoLM directly manages a single \texttt{llama-server.exe} child subprocess (from official \texttt{ggml-org/llama.cpp} Windows releases) inside \texttt{./bin/}, enforces safe GPU VRAM headroom for the Windows Desktop Window Manager (DWM), discovers and ranks GGUF models live from the Hugging Face Hub, benchmarks real inference throughput, and exposes a unified OpenAI-compatible router at \texttt{http://127.0.0.1:8080/v1} with optional Bring-Your-Own-Key (BYOK) cloud overflow to Google Gemini, OpenAI, Anthropic Claude, and DeepSeek.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+\section{What DynoLM Does (Executive Summary)}
+% ==============================================================================
+
+DynoLM solves four practical problems encountered when running open-weight Large Language Models (LLMs) on Windows desktops and laptops:
+
+\begin{enumerate}
+    \item \textbf{Hardware-Safe Local Execution without External Runtimes:}
+    Users do not install Ollama, Docker, or WSL. A one-click Windows launcher (\texttt{run.bat}) sets up a Python virtual environment, starts a FastAPI/Uvicorn server on \texttt{127.0.0.1:8080}, and opens a dark-mode web dashboard. If \texttt{./bin/llama-server.exe} is missing, the UI installs the matching \texttt{ggml-org/llama.cpp} Windows x64 build (\texttt{CUDA}, \texttt{Vulkan}, or \texttt{CPU}) automatically.
+    \item \textbf{Tight-VRAM Protection (4\,GB Baseline):}
+    DynoLM reserves OS/DWM VRAM headroom (e.g., 0.7\,GB on 4\,GB GPUs), runs \textbf{at most one} \texttt{llama-server.exe} process at a time with \texttt{--parallel 1} (preventing KV-cache multiplication), and performs mutex-locked hot-swapping between a \textit{Fast Local} model and a \textit{Heavy Local} model. An always-visible red \textbf{Stop Engine} button terminates \texttt{llama-server.exe} immediately (with Windows \texttt{taskkill /F /T /PID} fallback) so 100\% of VRAM is freed before launching games.
+    \item \textbf{Intelligent Local-First Routing + Cloud BYOK Overflow:}
+    Both the built-in dashboard Chat UI and external OpenAI-compatible tools (Python \texttt{openai} SDK, Continue.dev, Cursor, Open WebUI) send requests to \texttt{http://127.0.0.1:8080/v1/chat/completions}. DynoLM routes simple queries to the Fast Local lane, complex coding/reasoning prompts to the Heavy Local lane, and optional long-context or manually escalated requests to a user-configured cloud provider.
+    \item \textbf{Live Hugging Face Discovery, Benchmarking, and Chat Persistence:}
+    DynoLM queries the public Hugging Face Hub API to recommend deduplicated, hardware-compatible GGUF models, provides a live search tab across all GGUF repositories with a quantization auto-picker, measures real Time-to-First-Token (TTFT) and generation \texttt{tok/s}, and persists chat history locally with per-chat model selection, per-chat memory toggles, and collapsible reasoning accordions.
+\end{enumerate}
+
+% ==============================================================================
+\section{Core Architectural Constraints and Design Invariants}
+% ==============================================================================
+
+Any AI modifying or recreating DynoLM must preserve these invariants:
+
+\begin{itemize}
+    \item \textbf{Single Local Inference Process:} Only one \texttt{llama-server.exe} process may run at any time on \texttt{127.0.0.1:9931}. All starts, stops, and hot-swaps are serialized via an \texttt{asyncio.Lock} (\texttt{\_swap\_lock}).
+    \item \textbf{Zero-Zombie Windows Shutdown:} Engine cleanup is wired into FastAPI's \texttt{lifespan} shutdown, Python \texttt{atexit}, and \texttt{SIGINT}/\texttt{SIGTERM} signal handlers, escalating from \texttt{proc.terminate()} to \texttt{proc.kill()} and \texttt{taskkill /F /T /PID}.
+    \item \textbf{Loopback Proxy Isolation (\texttt{trust\_env=False}):} On Windows systems with \texttt{http\_proxy}/\texttt{https\_proxy} set, \texttt{httpx.AsyncClient()} defaults to routing \texttt{127.0.0.1} through the proxy, triggering HTTP 400 rejections. Every loopback HTTP client targeting \texttt{127.0.0.1:\{llama\_port\}} (\texttt{engine.py}, \texttt{local\_llama.py}, \texttt{benchmarker.py}, and \texttt{default\_smart\_judge} in \texttt{router.py}) sets \texttt{trust\_env=False}, whereas external internet clients (Hugging Face, GitHub, cloud LLM APIs) keep \texttt{trust\_env=True}.
+    \item \textbf{Strict Localhost CORS:} \texttt{CORSMiddleware} restricts \texttt{allow\_origins} to \texttt{http://127.0.0.1:\{server\_port\}}, \texttt{http://localhost:\{server\_port\}}, and optional \texttt{extra\_cors\_origins}, protecting saved BYOK API keys from untrusted browser tabs.
+    \item \textbf{Strict OpenAI SSE Separation:} Custom \texttt{event: router\_status} swap notices and trailing \texttt{x\_router\_meta} payloads are emitted \textbf{only} when the request includes \texttt{X-DynoLM-Client: dashboard}. External OpenAI SDKs receive strict OpenAI SSE chunks and harmless \texttt{: keep-alive} comments during swaps.
+    \item \textbf{Secret Masking and Atomic Writes:} Persistent JSON files (\texttt{config.json}, \texttt{chats.json}, \texttt{catalog\_cache.json}) are written via temp-file + \texttt{os.fsync()} + \texttt{os.replace()}. \texttt{GET /api/config} never returns raw API keys.
+\end{itemize}
+
+% ==============================================================================
+\section{Repository Layout and Tech Stack}
+% ==============================================================================
+
+\subsection{Dependencies (\texttt{requirements.txt})}
+\begin{itemize}
+    \item Web \& Validation: \texttt{fastapi>=0.115.0}, \texttt{uvicorn[standard]>=0.32.0}, \texttt{pydantic>=2.9.0}
+    \item Async HTTP \& Hugging Face: \texttt{httpx>=0.27.0}, \texttt{huggingface-hub>=0.26.0}
+    \item System Profiling: \texttt{psutil>=6.0.0}
+    \item Testing: \texttt{pytest>=8.3.0}, \texttt{pytest-asyncio>=0.24.0}
+\end{itemize}
+
+\subsection{Directory Structure}
+\begin{lstlisting}
+DynoLM/
+|-- bin/                        # Managed llama-server.exe & CUDA/Vulkan/CPU DLLs
+|-- models/                     # Downloaded .gguf and in-progress .part files
+|-- backend/
+|   |-- __init__.py
+|   |-- main.py                 # FastAPI app, CORS, lifespan, /v1 & /api routes, static mount
+|   |-- config.py               # AppConfig schema, atomic config.json, API key masking
+|   |-- chats.py                # ChatRecord & ChatStore atomic chats.json storage
+|   |-- hardware.py             # GPU/VRAM/CPU/RAM/disk profiler & tier calculator
+|   |-- catalog.py              # 13-model offline CURATED_CATALOG, compatibility, local scanner
+|   |-- hf_discovery.py         # Live HF discovery, hygiene filters, deduplication, quant picker
+|   |-- downloader.py           # Resumable GGUF downloader & llama.cpp release installer
+|   |-- engine.py               # llama-server.exe lifecycle, warmup status, selective parser flags
+|   |-- benchmarker.py          # Standardized 15s streaming benchmark & offload parser
+|   |-- router.py               # auto_rules, smart_judge, manual, overflow & override routing
+|   `-- providers/
+|       |-- __init__.py
+|       |-- base.py             # BaseProvider ABC, OpenAI chunk helpers, USD cost estimator
+|       |-- local_llama.py      # Local llama-server HTTP/SSE adapter + 400 parser retry
+|       |-- openai_compat.py    # OpenAI & DeepSeek REST/SSE adapter
+|       |-- gemini.py           # Google Gemini REST/SSE -> OpenAI normalizer
+|       `-- anthropic.py        # Anthropic Messages REST/SSE -> OpenAI normalizer
+|-- frontend/
+|   |-- index.html              # Single-page dark dashboard shell & modals
+|   |-- styles.css              # Dark obsidian/cyan/emerald theme, 3-tab hub, thinking block
+|   `-- app.js                  # Vanilla ES6 state, SSE chat/think parser, 3-tab models, settings
+|-- tests/
+|   |-- test_hardware.py
+|   |-- test_router.py
+|   |-- test_providers.py
+|   |-- test_api_contract.py
+|   |-- test_discovery.py
+|   `-- test_hardening.py
+|-- launch.py                   # Starts uvicorn and opens browser on health check
+|-- run.bat                     # Windows 1-click venv bootstrap & launcher
+|-- .gitignore                  # Ignores venv, config.json, chats.json, catalog_cache.json, bin/*, models/*
+`-- README.md
+\end{lstlisting}
+
+% ==============================================================================
+\section{Backend Architecture and Module Breakdown}
+% ==============================================================================
+
+\subsection{Configuration and Secrets (\texttt{backend/config.py})}
+\texttt{ConfigManager} loads and saves \texttt{AppConfig} atomically to \texttt{config.json}. Key fields include \texttt{server\_port} (default \texttt{8080}), \texttt{llama\_port} (default \texttt{9931}), \texttt{routing\_mode} (\texttt{"auto\_rules"}, \texttt{"smart\_judge"}, \texttt{"manual"}), \texttt{manual\_target}, \texttt{fast\_model\_id}, \texttt{heavy\_model\_id}, \texttt{context\_size}, \texttt{cloud\_overflow\_enabled}, \texttt{cloud\_overflow\_token\_threshold}, \texttt{active\_cloud\_provider}, \texttt{cloud\_models}, \texttt{api\_keys}, \texttt{custom\_models}, \texttt{benchmark\_history}, and \texttt{extra\_cors\_origins}.
+\texttt{get\_public\_dict()} transforms secrets via \texttt{mask\_api\_key()} (e.g., \texttt{"sk-...3210"}) and adds \texttt{has\_api\_keys} booleans. On \texttt{PUT /api/config}, re-submitting a masked preview preserves the stored key untouched; keys are cleared only via \texttt{""} or \texttt{clear\_api\_keys}.
+
+\subsection{Hardware Profiler and VRAM Tiers (\texttt{backend/hardware.py})}
+\texttt{profile\_hardware()} detects GPUs in two stages:
+\begin{enumerate}
+    \item \textbf{Primary NVIDIA Check:} Runs \texttt{nvidia-smi --query-gpu=name,memory.total,memory.free,driver\_version --format=csv,noheader,nounits} silently (\texttt{CREATE\_NO\_WINDOW}, 3\,s timeout).
+    \item \textbf{Windows CIM Fallback:} If \texttt{nvidia-smi} is absent, queries \texttt{Get-CimInstance Win32\_VideoController} via PowerShell, filtering virtual display adapters and inferring vendor (\texttt{nvidia}, \texttt{amd}, \texttt{intel}, \texttt{none}).
+\end{enumerate}
+CPU physical/logical cores, CPU brand (via Windows Registry), system RAM, and free disk space in \texttt{./models/} are gathered via \texttt{psutil}. \texttt{calculate\_vram\_tier()} computes safe usable VRAM ($\text{usable} = \max(0, \text{total\_vram} - \text{headroom})$) and assigns defaults shown in Table~\ref{tab:vram_tiers}.
+
+\begin{table}[h]
+\centering
+\caption{VRAM Tier Classification, Reserved DWM Headroom, and Default Recommendations}
+\label{tab:vram_tiers}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Tier} & \textbf{Total VRAM} & \textbf{Headroom} & \textbf{Default Ctx} & \textbf{Backend} \\
+\midrule
+\texttt{cpu\_only} & $< 3.5$\,GB or none & 0.0\,GB & 4096 & \texttt{cpu} / \texttt{vulkan} \\
+\texttt{4gb} & $3.5$--$5.5$\,GB & 0.7\,GB & 4096 & \texttt{cuda} / \texttt{vulkan} \\
+\texttt{6gb} & $5.5$--$7.5$\,GB & 1.0\,GB & 4096 & \texttt{cuda} / \texttt{vulkan} \\
+\texttt{8gb} & $7.5$--$11.0$\,GB & 1.0\,GB & 8192 & \texttt{cuda} / \texttt{vulkan} \\
+\texttt{12gb} & $11.0$--$15.0$\,GB & 1.5\,GB & 8192 & \texttt{cuda} / \texttt{vulkan} \\
+\texttt{16gb\_plus} & $\ge 15.0$\,GB & 1.5\,GB & 16384 & \texttt{cuda} / \texttt{vulkan} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Curated Catalog and Local Scanner (\texttt{backend/catalog.py})}
+\texttt{CURATED\_CATALOG} contains 13 hardware-tested GGUF models spanning 1B to 24B parameters (\texttt{Llama 3.2 1B/3B}, \texttt{Qwen 2.5 1.5B/3B/7B/14B}, \texttt{Qwen 2.5 Coder 3B/7B}, \texttt{Phi-3.5 Mini}, \texttt{Llama 3.1 8B}, \texttt{Mistral Nemo 12B}, and \texttt{Mistral Small 24B}). It serves both as an instant offline fallback and as metadata for local assignments. \texttt{scan\_local\_gguf\_files()} discovers any \texttt{.gguf} file placed manually in \texttt{./models/}. \texttt{compute\_compatibility()} labels models as \texttt{Optimal}, \texttt{Fits}, \texttt{Tight}, or \texttt{Too Large}, and \texttt{compute\_n\_gpu\_layers()} selects \texttt{-ngl 99} when VRAM suffices, \texttt{0} for CPU, or a proportional partial offload count when tight.
+
+\subsection{Live Hugging Face Discovery and Quant Picker (\texttt{backend/hf\_discovery.py})}
+\texttt{hf\_discovery.py} keeps the model hub current without requiring an HF API key:
+\begin{itemize}
+    \item \textbf{Hygiene Filtering (\texttt{is\_allowed\_llm}):} Restricts results to LLM/VLM GGUFs (\texttt{text-generation}, \texttt{image-text-to-text}, or known GGUF architectures) while hard-excluding audio, image generation, TTS, and embedding models (\texttt{whisper}, \texttt{flux}, \texttt{sdxl}, \texttt{bge-}, \texttt{nomic-embed}, \texttt{kokoro}, etc.). \texttt{infer\_categories()} assigns \texttt{coding}, \texttt{reasoning}, \texttt{vision}, or \texttt{general} badges.
+    \item \textbf{Parameter \& VRAM Estimation:} \texttt{extract\_params\_b()} reads \texttt{gguf.total} metadata with a regex fallback that interprets Mixture-of-Experts names (e.g., \texttt{30B-A3B} $\to 30.0\text{B}$, \texttt{8x7B} $\to 56.0\text{B}$). \texttt{estimate\_sizes\_from\_params()} computes $\text{est\_q4\_size\_gb} = \text{params\_b} \times 0.62 + 0.25$ and adds KV-cache overhead ($0.5/0.9/1.4$\,GB).
+    \item \textbf{Deduplication \& 6-Hour Disk Cache:} \texttt{fetch\_recommended\_models()} queries \texttt{TRUSTED\_PUBLISHERS} (\texttt{unsloth}, \texttt{bartowski}, \texttt{lmstudio-community}, \texttt{ggml-org}, \texttt{Qwen}) plus top-downloaded GGUFs concurrently, caches raw candidates in \texttt{catalog\_cache.json} (21,600\,s TTL), collapses duplicate publisher uploads via \texttt{normalize\_base\_model\_name()}, assigns \texttt{recommended\_role} (\texttt{"fast"} vs \texttt{"heavy"}), and returns up to 24 balanced picks (falling back to stale cache or \texttt{CURATED\_CATALOG} on network errors).
+    \item \textbf{Explore Search \& Quantization Auto-Picker:} \texttt{search\_hf\_models()} uses a 5-minute in-memory TTL cache and supports direct \texttt{org/repo} lookups. \texttt{inspect\_hf\_repo\_live()} queries \texttt{/api/models/\{repo\_id\}/tree/main?recursive=true}, excludes \texttt{mmproj} and multi-part split shards (\texttt{-00001-of-}), scores each quant, and runs \texttt{pick\_best\_quant()} using preference order \texttt{Q4\_K\_M} $\to$ \texttt{Q4\_K\_S} $\to$ \texttt{IQ4\_XS} $\to$ \texttt{Q5\_K\_M} $\to$ \texttt{Q3\_K\_M} $\to$ \texttt{Q6\_K} $\to$ \texttt{Q8\_0}.
+\end{itemize}
+
+\subsection{Resumable Downloader and Binary Installer (\texttt{backend/downloader.py})}
+\texttt{DownloadManager} streams GGUF files in 1\,MB chunks to \texttt{models/<filename>.part} with HTTP \texttt{Range} resumption, cancellation, and atomic \texttt{os.replace()} to \texttt{.gguf}.
+For \texttt{llama-server.exe} installation, \texttt{select\_release\_and\_assets()} queries \texttt{/repos/ggml-org/llama.cpp/releases?per\_page=15} and skips metadata-only releases (such as tag \texttt{v1.1.1} containing only \texttt{nightly-tag.txt}) to locate the newest release with Windows x64 \texttt{.zip} assets. For CUDA, it downloads both the CUDA binary zip and its matching \texttt{cudart-llama-bin-win-cuda-...} runtime zip, flattening \texttt{.exe}, \texttt{.dll}, and \texttt{LICENSE*} files into \texttt{./bin/}.
+
+\subsection{Subprocess Engine Lifecycle (\texttt{backend/engine.py})}
+\texttt{LlamaEngineManager} launches \texttt{bin/llama-server.exe} with:
+\begin{lstlisting}
+bin/llama-server.exe -m <model_path> --host 127.0.0.1 --port <llama_port> \
+  -c <context_size> -ngl <n_gpu_layers> --parallel 1 --metrics [--skip-chat-parsing]
+\end{lstlisting}
+Key behaviors:
+\begin{itemize}
+    \item \textbf{Selective \texttt{--skip-chat-parsing}:} Newer \texttt{llama.cpp} builds fail automatic PEG parser generation on Gemma~3's Jinja template (\texttt{Unable to generate parser for this template}). \texttt{LlamaEngineManager} passes \texttt{--skip-chat-parsing} only when \texttt{\_supports\_skip\_chat\_parsing()} is true and \texttt{\_needs\_skip\_chat\_parsing()} matches \texttt{gemma-3}/\texttt{gemma3} or a dynamically marked model, leaving structured \texttt{reasoning\_content} and tool-call parsing enabled for Qwen3/DeepSeek/Llama.
+    \item \textbf{180\,s Health Polling \& Warmup Status:} Polls \texttt{/health} every 300\,ms up to 180\,s using a shared \texttt{httpx.AsyncClient(trust\_env=False)}, accommodating cold first-run CUDA PTX JIT compilation ($\sim$50--60\,s on GTX~1650~Ti; $\sim$2--4\,s thereafter). After 8\,s of startup, \texttt{get\_status()} reports \texttt{"Warming up GPU kernels (first launch can take ~60s; subsequent starts take ~3s)..."} along with \texttt{startup\_elapsed\_sec}.
+\end{itemize}
+
+\subsection{Benchmarker (\texttt{backend/benchmarker.py})}
+\texttt{run\_benchmark(model\_id)} loads the model via \texttt{ensure\_model\_loaded()}, streams a deterministic 160-token technical prompt (\texttt{temperature=0.0}, \texttt{trust\_env=False}, 180\,s read timeout), records TTFT (ms), generation \texttt{tok/s} (preferring \texttt{llama-server}'s \texttt{timings.predicted\_per\_second}), prompt \texttt{tok/s}, post-load free VRAM via \texttt{nvidia-smi}, GPU offload status (\texttt{offloaded X/Y layers to GPU} with \texttt{(ngl=X,} fallback), and a rating badge (\texttt{Blazing}, \texttt{Smooth}, \texttt{Usable}, \texttt{Slow}), persisting results to \texttt{config.json}.
+
+\subsection{Smart Router and Normalized Providers (\texttt{backend/router.py}, \texttt{backend/providers/})}
+\texttt{decide\_route()} evaluates incoming chat requests in priority order:
+\begin{enumerate}
+    \item \textbf{Explicit Overrides:} Virtual names (\texttt{local-fast}, \texttt{local-heavy}, \texttt{cloud-gemini}, \texttt{cloud-openai}, \texttt{cloud-claude}, \texttt{cloud-deepseek}) or an exact downloaded local \texttt{model\_id}.
+    \item \textbf{Manual Cloud Escalation / Overflow Guardrail:} \texttt{force\_cloud=True} or \texttt{estimate\_tokens(messages) > cloud\_overflow\_token\_threshold} (when enabled and a key exists).
+    \item \textbf{Routing Mode:} \texttt{manual} (locked target), \texttt{auto\_rules} (0\,ms deterministic rules routing code blocks, stack traces, $>350$-char prompts, $>1500$-token histories, or complexity keywords to Heavy Local), or \texttt{smart\_judge} (queries the already-loaded Fast Local model with a 4\,s timeout and seamless fallback to \texttt{auto\_rules}).
+\end{enumerate}
+
+All provider adapters inherit from \texttt{BaseProvider} (\texttt{providers/base.py}):
+\begin{itemize}
+    \item \texttt{LocalLlamaProvider} (\texttt{providers/local\_llama.py}): Forwards OpenAI payloads to \texttt{127.0.0.1:\{llama\_port\}} (\texttt{trust\_env=False}), preserves \texttt{reasoning\_content}, and on HTTP~400 template parser failure marks the model for \texttt{--skip-chat-parsing}, reloads once, and retries transparently.
+    \item \texttt{OpenAICompatProvider} (\texttt{providers/openai\_compat.py}): Calls OpenAI and DeepSeek endpoints, preserving \texttt{reasoning\_content}.
+    \item \texttt{GeminiProvider} (\texttt{providers/gemini.py}): Converts OpenAI messages into Gemini \texttt{contents} and \texttt{systemInstruction} via \texttt{x-goog-api-key} and normalizes \texttt{:generateContent} / \texttt{:streamGenerateContent?alt=sse} to OpenAI format.
+    \item \texttt{AnthropicProvider} (\texttt{providers/anthropic.py}): Converts system/alternating messages to \texttt{/v1/messages} (\texttt{x-api-key}, \texttt{anthropic-version: 2023-06-01}) and normalizes \texttt{message\_start}, \texttt{content\_block\_delta}, and \texttt{message\_delta} SSE events.
+\end{itemize}
+
+\subsection{Saved Chat Persistence (\texttt{backend/chats.py})}
+\texttt{ChatStore} persists conversations atomically in \texttt{chats.json}, storing \texttt{id}, \texttt{title}, \texttt{memory\_enabled}, \texttt{selected\_model}, \texttt{created\_at}, \texttt{updated\_at}, and \texttt{messages} (including optional assistant \texttt{reasoning}, \texttt{thinking\_duration}, and \texttt{meta}).
+
+% ==============================================================================
+\section{HTTP API Reference (\texttt{backend/main.py})}
+% ==============================================================================
+
+\begin{table}[h]
+\centering
+\caption{Complete FastAPI Route Surface}
+\label{tab:api_routes}
+\begin{tabular}{@{}llp{6.6cm}@{}}
+\toprule
+\textbf{Method} & \textbf{Path} & \textbf{Purpose} \\
+\midrule
+\texttt{GET} & \texttt{/v1/models} & OpenAI-format list of virtual + downloaded models \\
+\texttt{POST} & \texttt{/v1/chat/completions} & Smart-routed streaming/non-streaming completions \\
+\texttt{GET} & \texttt{/api/hardware} & Live GPU, VRAM tier, CPU, RAM, disk profile \\
+\texttt{GET} & \texttt{/api/engine/status} & Binary status, PID, uptime, warmup state, live VRAM \\
+\texttt{GET} & \texttt{/api/engine/binary-status} & Verifies \texttt{./bin/llama-server.exe --version} \\
+\texttt{POST} & \texttt{/api/engine/install-binary} & Downloads matching \texttt{llama.cpp} Windows release \\
+\texttt{GET} & \texttt{/api/engine/install-progress} & Live binary install progress percentage \& stage \\
+\texttt{POST} & \texttt{/api/engine/start} & Starts or hot-swaps engine to \texttt{model\_id} \\
+\texttt{POST} & \texttt{/api/engine/stop} & Kills \texttt{llama-server.exe} and releases all VRAM \\
+\texttt{GET} & \texttt{/api/engine/logs} & Last 200 stdout/stderr lines from \texttt{llama-server} \\
+\texttt{GET} & \texttt{/api/models} & Unified list of curated, custom, and local models \\
+\texttt{GET} & \texttt{/api/models/recommended} & Live HF hardware-ranked picks (with offline fallback) \\
+\texttt{GET} & \texttt{/api/models/explore} & Live HF search with sort, fit, trust, category filters \\
+\texttt{GET} & \texttt{/api/models/local} & Installed local models, disk usage, downloads \\
+\texttt{POST} & \texttt{/api/models/hf/inspect} & Inspects HF repo GGUFs + marks best quant \\
+\texttt{POST} & \texttt{/api/models/hf/download} & Auto-picks (or uses chosen) quant \& starts download \\
+\texttt{POST} & \texttt{/api/models/recommended-setup} & Assigns \& downloads \#1 Fast + \#1 Heavy models \\
+\texttt{POST} & \texttt{/api/models/\{id\}/download} & Starts background download for catalog/custom ID \\
+\texttt{POST} & \texttt{/api/models/\{id\}/cancel} & Cancels an active download task \\
+\texttt{DELETE} & \texttt{/api/models/\{id\}} & Stops if loaded, deletes \texttt{.gguf}/\texttt{.part} files \\
+\texttt{POST} & \texttt{/api/benchmark/\{id\}} & Runs 15\,s benchmark \& saves metrics \\
+\texttt{GET/PUT} & \texttt{/api/config} & Reads masked config or merges partial updates \\
+\texttt{GET} & \texttt{/api/router/history} & Last 20 routed requests with speed \& cost \\
+\texttt{POST} & \texttt{/api/providers/\{p\}/test} & Sends live connectivity test to BYOK cloud API \\
+\texttt{GET/POST} & \texttt{/api/chats} & Lists summaries or creates a saved conversation \\
+\texttt{GET/PUT/DELETE} & \texttt{/api/chats/\{chat\_id\}} & Loads, updates, or deletes a saved conversation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==============================================================================
+\section{Frontend Dashboard Architecture (\texttt{frontend/})}
+% ==============================================================================
+
+The UI (\texttt{index.html}, \texttt{styles.css}, \texttt{app.js}) is built with semantic HTML, dark obsidian/cyan/emerald CSS variables, and vanilla ES6 JavaScript (plus CDN \texttt{marked}, \texttt{DOMPurify}, and \texttt{highlight.js} with safe escaped fallback when offline):
+
+\begin{itemize}
+    \item \textbf{Persistent Top Bar \& Sidebar:} Displays GPU/tier pill, live NVIDIA VRAM meter, Engine status pill (including GPU kernel warmup messages), instant \textbf{Stop Engine} button, conditional missing-binary setup banner, 4 view tabs, scrollable \textbf{Saved Chats} list (\textbf{+ New}, reopen, delete), Active Lanes legend, and \textbf{Open Source Licenses} modal.
+    \item \textbf{Chat View:} Toolbar with Model selector (\texttt{auto}, \texttt{local-fast}, \texttt{local-heavy}, downloaded GGUFs, cloud providers), Routing mode selector, \textbf{Memory ON/OFF} toggle (sends full history minus \texttt{<think>} tags when ON; sends single prompt when OFF), and \textbf{Escalate Next to Cloud} chip. An incremental streaming parser (\texttt{createThinkStreamParser}) separates \texttt{delta.reasoning\_content} and \texttt{<think>...</think>} tags into a collapsible \texttt{<details class="thinking-block">} above the Markdown answer, and each reply renders a lane/model/speed/TTFT/cost footer pill.
+    \item \textbf{Models \& Benchmark View (3-Tab Hub):} Hardware overview + \textbf{1-Click Recommended Setup}, plus three sub-tabs: \textbf{Recommended for My PC} (freshness badge, lane/category filters, 1-Click Download, Choose Quant), \textbf{Explore All Models} (400\,ms debounced search, sort, Fits My GPU Only, Trusted Publishers Only), and \textbf{My Models} (disk usage, active downloads, Fast/Heavy toggles, 15\,s Benchmark, Delete), alongside a shared \textbf{Quantization Picker Modal}.
+    \item \textbf{API \& Connect View:} Copyable \texttt{http://127.0.0.1:8080/v1} credentials, tabbed snippets (\texttt{Python SDK}, \texttt{Continue.dev}, \texttt{Cursor / Open WebUI}, \texttt{cURL}), and live routing activity table.
+    \item \textbf{Settings View:} Routing mode radio cards, Cloud Overflow toggle and token threshold slider, 4 BYOK provider cards with masked keys and \textbf{Test Connection} buttons, context window selector, and collapsible \texttt{llama-server.exe} log viewer.
+\end{itemize}
+
+% ==============================================================================
+\section{Verification and Automated Test Suite}
+% ==============================================================================
+
+DynoLM includes 34 deterministic \texttt{pytest} tests across 6 test modules (executed via \texttt{.\textbackslash venv\textbackslash Scripts\textbackslash python.exe -m pytest -v}, with all 34 passing):
+\begin{itemize}
+    \item \texttt{tests/test\_hardware.py} (5 tests): Mocked 4\,GB/8\,GB/16\,GB NVIDIA, CPU-only, and AMD CIM fallback tier calculations.
+    \item \texttt{tests/test\_router.py} (6 tests): \texttt{auto\_rules}, token overflow, \texttt{manual} lock, and \texttt{smart\_judge} timeout fallback.
+    \item \texttt{tests/test\_providers.py} (4 tests): Gemini & Anthropic payload builders, SSE chunk normalizers, and USD cost estimator.
+    \item \texttt{tests/test\_api\_contract.py} (7 tests): \texttt{/api/hardware}, API key masking preservation, \texttt{/v1/models}, dashboard streaming/non-streaming completions, GitHub release metadata-tag skipping, saved chats CRUD, and explicit model selection.
+    \item \texttt{tests/test\_discovery.py} (7 tests): Hygiene filters, MoE/regex param estimation, base-model deduplication, tier gating, \texttt{pick\_best\_quant} shard/\texttt{mmproj} exclusion, cache TTL/429 offline fallback, and discovery API routes.
+    \item \texttt{tests/test\_hardening.py} (5 tests): Scoped \texttt{--skip-chat-parsing} + 400 retry, \texttt{reasoning\_content} preservation, strict localhost CORS, external OpenAI SSE compliance, and 8\,s GPU warmup status messages.
+\end{itemize}
+
+\end{document}
