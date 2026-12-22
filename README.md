@@ -1,5 +1,8 @@
 # DynoLM — Local AI Auto-Router & Hardware Optimizer
 
+[![Tests](https://github.com/Angelel02/DynoLM/actions/workflows/tests.yml/badge.svg)](https://github.com/Angelel02/DynoLM/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
+
 **DynoLM** is a standalone, Windows-first local AI dashboard and drop-in OpenAI-compatible smart router powered directly by `llama.cpp` (`llama-server.exe`) — **no Ollama, Docker, or WSL required**.
 
 Built for PC gamers, creators, and developers with **4 GB VRAM / 8 GB RAM** up to **24 GB+ VRAM**, DynoLM detects your GPU/CPU/RAM, discovers and ranks right-sized GGUF models from Hugging Face, benchmarks real `tokens/sec`, hot-swaps a single local model at a time to protect VRAM headroom, and exposes a unified `http://127.0.0.1:8080/v1` endpoint with optional BYOK cloud overflow (**Google Gemini, OpenAI, Anthropic Claude, DeepSeek**).
@@ -98,6 +101,6 @@ models:
 
 ## Documentation & Licenses
 
-- Detailed technical architecture report: [`DynoLM.tex`](DynoLM.tex)
+- Detailed technical architecture report: [`docs/DynoLM.tex`](docs/DynoLM.tex)
 - DynoLM is licensed under the [MIT License](LICENSE).
 - Orchestrates official releases of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) (MIT License). Downloaded GGUF models remain subject to their respective upstream model licenses (e.g., Apache-2.0, MIT, Gemma, Llama Community License).
