@@ -9,6 +9,14 @@ Built for PC gamers, creators, and developers with **4 GB VRAM / 8 GB RAM** up t
 
 ---
 
+## Screenshots
+
+| Smart Chat & Reasoning UI | Hardware-Matched 3-Tab Models Hub |
+| :---: | :---: |
+| ![DynoLM Smart Chat](docs/screenshots/chat.png) | ![DynoLM Models Hub](docs/screenshots/models.png) |
+
+---
+
 ## Key Features
 
 - **1-Click Engine & Zero-Zombie VRAM Control:** Automatically downloads the matching official `ggml-org/llama.cpp` Windows release (`CUDA` + `cudart` DLLs, `Vulkan`, or `CPU`) into `./bin/`. Includes a persistent red **Stop Engine** button to kill `llama-server.exe` immediately and free 100% of VRAM before gaming.
